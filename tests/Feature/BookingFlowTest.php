@@ -24,13 +24,27 @@ class BookingFlowTest extends TestCase
         Bus::fake([SendBookingEmail::class]);
 
         $this->event = Event::create([
-            'platform_name' => 'Test Club', 'title' => 'Test Gala', 'event_date' => now()->addMonth()->toDateString(),
-            'currency' => 'LKR', 'max_tickets_per_customer' => 5, 'bookings_enabled' => true,
+            'platform_name' => 'Test Club',
+            'title' => 'Test Gala',
+            'event_date' => now()->addMonth()->toDateString(),
+            'currency' => 'LKR',
+            'max_tickets_per_customer' => 5,
+            'bookings_enabled' => true,
         ]);
         $this->event->ticketCategories()->create(['name' => 'Regular', 'price' => 1000, 'quantity' => 3]);
         $plan = $this->event->seatingPlans()->create(['name' => 'Hall', 'image_path' => 'x.png', 'image_width' => 100, 'image_height' => 100]);
-        $this->event->tables()->create(['seating_plan_id' => $plan->id, 'name' => 'T1', 'capacity' => 4, 'price' => 4000,
-            'shape' => 'circle', 'x_percent' => 10, 'y_percent' => 10, 'width_percent' => 6, 'height_percent' => 6, 'is_enabled' => true]);
+        $this->event->tables()->create([
+            'seating_plan_id' => $plan->id,
+            'name' => 'T1',
+            'capacity' => 12,
+            'price' => 4000,
+            'shape' => 'circle',
+            'x_percent' => 10,
+            'y_percent' => 10,
+            'width_percent' => 6,
+            'height_percent' => 6,
+            'is_enabled' => true
+        ]);
     }
 
     private function verified(string $email = 'a@example.com'): static
@@ -40,8 +54,13 @@ class BookingFlowTest extends TestCase
 
     private function payload(array $over = []): array
     {
-        return $over + ['type' => 'individual', 'ticket_category_id' => $this->event->ticketCategories()->first()->id,
-            'quantity' => 2, 'name' => 'Jane Doe', 'mobile' => '0771234567'];
+        return $over + [
+            'type' => 'individual',
+            'ticket_category_id' => $this->event->ticketCategories()->first()->id,
+            'quantity' => 2,
+            'name' => 'Jane Doe',
+            'mobile' => '0771234567'
+        ];
     }
 
     public function test_booking_requires_verified_email(): void
@@ -93,7 +112,36 @@ class BookingFlowTest extends TestCase
         $this->actingAs($admin, 'admin')->post(route('admin.bookings.approve', $booking))->assertRedirect();
 
         $this->assertSame('approved', $booking->fresh()->status);
-        $this->assertSame(4, $booking->tickets()->count());
+        $this->assertSame(12, $booking->tickets()->count());
+        $this->assertSame(12, $booking->fresh()->quantity);
+        $this->assertSame($this->event->ticketCategories()->first()->id, $booking->items()->first()->ticket_category_id);
+        $this->assertSame(
+            [$this->event->ticketCategories()->first()->id],
+            $booking->tickets()->distinct()->pluck('ticket_category_id')->all()
+        );
+        $category = $this->event->ticketCategories()->first();
+        $this->assertSame(12, $category->soldCount());
+        $this->assertSame(0, $category->availableCount());
+    }
+
+    public function test_table_ticket_count_matches_10_seat_capacity(): void
+    {
+        $table = $this->event->tables()->first();
+        $table->update(['capacity' => 10]);
+
+        $this->verified()->postJson('/api/bookings', [
+            'type' => 'table',
+            'table_id' => $table->id,
+            'name' => 'Jane',
+            'mobile' => '0771234567',
+        ])->assertCreated();
+
+        $booking = Booking::first();
+        $this->assertSame(10, $booking->quantity);
+
+        $admin = Admin::create(['name' => 'Admin', 'email' => 'admin@test.com', 'password' => 'secret-pass-1', 'is_active' => true]);
+        $this->actingAs($admin, 'admin')->post(route('admin.bookings.approve', $booking))->assertRedirect();
+        $this->assertSame(10, $booking->tickets()->count());
     }
 
     public function test_individual_tickets_can_be_seated_making_a_table_partial(): void
@@ -126,11 +174,14 @@ class BookingFlowTest extends TestCase
     {
         $table = $this->event->tables()->first();
         $this->verified()->postJson('/api/bookings', [
-            'type' => 'table', 'table_id' => $table->id, 'name' => 'Jane', 'mobile' => '0771234567',
+            'type' => 'table',
+            'table_id' => $table->id,
+            'name' => 'Jane',
+            'mobile' => '0771234567',
         ])->assertCreated();
 
         $stats = app(DashboardService::class)->stats($this->event);
-        $this->assertSame(4, $stats['table_tickets']);
+        $this->assertSame(12, $stats['table_tickets']);
         $this->assertSame(0, $stats['tickets_available']);
     }
 
@@ -138,7 +189,10 @@ class BookingFlowTest extends TestCase
     {
         $table = $this->event->tables()->first();
         $this->verified()->postJson('/api/bookings', [
-            'type' => 'table', 'table_id' => $table->id, 'name' => 'Jane', 'mobile' => '0771234567',
+            'type' => 'table',
+            'table_id' => $table->id,
+            'name' => 'Jane',
+            'mobile' => '0771234567',
         ])->assertCreated();
 
         $this->get('/')->assertOk()

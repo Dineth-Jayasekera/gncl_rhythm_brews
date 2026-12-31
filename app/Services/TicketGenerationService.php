@@ -22,9 +22,11 @@ class TicketGenerationService
 
         if ($booking->booking_type === 'table') {
             $attendees = array_values($booking->attendees ?? []);
+            $categories = $booking->event->ticketCategories()->where('is_active', true)->get();
+            $categoryId = $categories->count() === 1 ? $categories->first()->id : null;
             for ($i = 0; $i < $booking->quantity; $i++) {
                 $name = trim($attendees[$i]['name'] ?? '') ?: $booking->customer_name;
-                $this->make($booking, null, $booking->table_id, $name);
+                $this->make($booking, $categoryId, $booking->table_id, $name);
             }
 
             return;
@@ -40,19 +42,23 @@ class TicketGenerationService
     private function make(Booking $booking, ?int $categoryId, ?int $tableId, string $holder): Ticket
     {
         do {
-            $number = config('ticketing.ticket_prefix').'-'.strtoupper(Str::random(10));
+            $number = config('ticketing.ticket_prefix') . '-' . strtoupper(Str::random(10));
         } while (Ticket::where('ticket_number', $number)->exists());
 
         return Ticket::create([
-            'booking_id' => $booking->id, 'ticket_category_id' => $categoryId, 'table_id' => $tableId,
-            'ticket_number' => $number, 'holder_name' => $holder, 'status' => 'valid',
+            'booking_id' => $booking->id,
+            'ticket_category_id' => $categoryId,
+            'table_id' => $tableId,
+            'ticket_number' => $number,
+            'holder_name' => $holder,
+            'status' => 'valid',
         ]);
     }
 
     public function qrDataUri(Ticket $ticket): string
     {
         $builder = new Builder(
-            writer: new PngWriter(),
+            writer: new PngWriter,
             data: route('admin.checkin', ['code' => $ticket->ticket_number]),
             size: (int) config('ticketing.qr_size'),
             margin: 4,
@@ -65,7 +71,7 @@ class TicketGenerationService
     {
         $booking->load('event', 'table', 'tickets.category', 'tickets.table');
         $tickets = $booking->tickets->where('status', 'valid')->values();
-        $qr = $tickets->mapWithKeys(fn (Ticket $t) => [$t->id => $this->qrDataUri($t)]);
+        $qr = $tickets->mapWithKeys(fn(Ticket $t) => [$t->id => $this->qrDataUri($t)]);
 
         return Pdf::loadView('tickets.pdf', ['booking' => $booking, 'event' => $booking->event, 'tickets' => $tickets, 'qr' => $qr])
             ->setPaper('a4')

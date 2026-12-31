@@ -23,7 +23,7 @@ class BookingService
     public static function newReference(): string
     {
         do {
-            $ref = 'LCG-'.strtoupper(substr(str_replace(['0', 'O', '1', 'I', 'L'], '', Str::upper(Str::random(16))), 0, 8));
+            $ref = 'LCG-' . strtoupper(substr(str_replace(['0', 'O', '1', 'I', 'L'], '', Str::upper(Str::random(16))), 0, 8));
         } while (strlen($ref) < 12 || Booking::where('reference', $ref)->exists());
 
         return $ref;
@@ -42,8 +42,10 @@ class BookingService
 
         $email = strtolower($email);
 
-        if ($event->setting('one_booking_per_email')
-            && Booking::where('event_id', $event->id)->where('customer_email', $email)->holdingInventory()->exists()) {
+        if (
+            $event->setting('one_booking_per_email')
+            && Booking::where('event_id', $event->id)->where('customer_email', $email)->holdingInventory()->exists()
+        ) {
             throw new ServiceException('This email address already has a booking for this event.', 422);
         }
 
@@ -55,30 +57,46 @@ class BookingService
                 }
 
                 $base = [
-                    'reference' => $reference, 'event_id' => $event->id,
-                    'customer_name' => $data['name'], 'customer_email' => $email, 'customer_mobile' => $data['mobile'],
+                    'reference' => $reference,
+                    'event_id' => $event->id,
+                    'customer_name' => $data['name'],
+                    'customer_email' => $email,
+                    'customer_mobile' => $data['mobile'],
                     'special_requirements' => $data['special_requirements'] ?? null,
-                    'status' => 'pending', 'payment_status' => 'unpaid', 'ip_address' => $ip,
+                    'status' => 'pending',
+                    'payment_status' => 'unpaid',
+                    'ip_address' => $ip,
                 ];
 
                 if ($data['type'] === 'table') {
                     $table = $this->tables->lockAvailable($event, (int) $data['table_id']);
                     $this->assertNoRecentDuplicate($event, $email, ['table_id' => $table->id]);
 
+                    $tableTicketCount = $table->capacity;
                     $attendees = null;
                     if ($event->setting('collect_attendee_details')) {
-                        $attendees = collect($data['attendees'] ?? [])->take($table->capacity)
-                            ->map(fn ($a) => ['name' => trim((string) ($a['name'] ?? '')), 'phone' => trim((string) ($a['phone'] ?? ''))])
+                        $attendees = collect($data['attendees'] ?? [])->take($tableTicketCount)
+                            ->map(fn($a) => ['name' => trim((string) ($a['name'] ?? '')), 'phone' => trim((string) ($a['phone'] ?? ''))])
                             ->values()->all();
                     }
 
                     $booking = Booking::create($base + [
-                        'booking_type' => 'table', 'table_id' => $table->id, 'active_table_id' => $table->id,
-                        'quantity' => $table->capacity, 'total_amount' => $table->price, 'attendees' => $attendees,
+                        'booking_type' => 'table',
+                        'table_id' => $table->id,
+                        'active_table_id' => $table->id,
+                        'quantity' => $tableTicketCount,
+                        'total_amount' => $table->price,
+                        'attendees' => $attendees,
                     ]);
+                    $soleCategory = $event->ticketCategories()->where('is_active', true)->lockForUpdate()->first();
+                    $hasMultipleActiveCategories = $event->ticketCategories()->where('is_active', true)->count() > 1;
                     $booking->items()->create([
-                        'table_id' => $table->id, 'description' => "Table {$table->name} ({$table->capacity} seats)",
-                        'quantity' => 1, 'unit_price' => $table->price, 'total_price' => $table->price,
+                        'ticket_category_id' => $hasMultipleActiveCategories ? null : $soleCategory?->id,
+                        'table_id' => $table->id,
+                        'description' => "Table {$table->name} ({$tableTicketCount} tickets)",
+                        'quantity' => 1,
+                        'unit_price' => $table->price,
+                        'total_price' => $table->price,
                     ]);
                 } else {
                     $qty = (int) $data['quantity'];
@@ -107,8 +125,11 @@ class BookingService
                     $total = round($category->price * $qty, 2);
                     $booking = Booking::create($base + ['booking_type' => 'individual', 'quantity' => $qty, 'total_amount' => $total]);
                     $booking->items()->create([
-                        'ticket_category_id' => $category->id, 'description' => $category->name,
-                        'quantity' => $qty, 'unit_price' => $category->price, 'total_price' => $total,
+                        'ticket_category_id' => $category->id,
+                        'description' => $category->name,
+                        'quantity' => $qty,
+                        'unit_price' => $category->price,
+                        'total_price' => $total,
                     ]);
                 }
 
@@ -141,9 +162,9 @@ class BookingService
     }
 
     /** @param array<int,int> $allocations table_id => seats (individual bookings only) */
-        public function approve(Booking $booking, Admin $admin, array $allocations = []): Booking
+    public function approve(Booking $booking, Admin $admin, array $allocations = []): Booking
     {
-            $booking = DB::transaction(function () use ($booking, $admin, $allocations) {
+        $booking = DB::transaction(function () use ($booking, $admin, $allocations) {
             $b = Booking::with('event')->lockForUpdate()->findOrFail($booking->id);
 
             if ($b->status !== 'pending') {
@@ -155,7 +176,7 @@ class BookingService
 
             $tableIds = $b->booking_type === 'individual' ? $this->tables->allocate($b->event, $allocations, $b->quantity) : [];
             $this->tickets->generate($b, $tableIds);
-            $note = $tableIds ? 'Approved; seated: '.collect(array_count_values($tableIds))->map(fn ($n, $id) => "table #{$id} x{$n}")->implode(', ') : 'Approved by administrator';
+            $note = $tableIds ? 'Approved; seated: ' . collect(array_count_values($tableIds))->map(fn($n, $id) => "table #{$id} x{$n}")->implode(', ') : 'Approved by administrator';
             $this->history($b, 'pending', 'approved', $note, $admin->id);
             $b->update(['status' => 'approved', 'approved_at' => now()]);
 
@@ -203,7 +224,7 @@ class BookingService
                 $this->tables->release($b);
             }
             $b->tickets()->update(['status' => 'cancelled']);
-            $this->history($b, $from, 'cancelled', $reason.($release ? '' : ' (inventory retained per cancellation policy)'), $admin->id);
+            $this->history($b, $from, 'cancelled', $reason . ($release ? '' : ' (inventory retained per cancellation policy)'), $admin->id);
             $b->fill(['status' => 'cancelled', 'cancellation_reason' => $reason, 'cancelled_at' => now()])->save();
 
             return $b;
@@ -217,8 +238,11 @@ class BookingService
     public function history(Booking $b, ?string $from, string $to, ?string $note = null, ?int $adminId = null): void
     {
         BookingStatusHistory::create([
-            'booking_id' => $b->id, 'from_status' => $from, 'to_status' => $to,
-            'note' => $note ? Str::limit($note, 480) : null, 'admin_id' => $adminId,
+            'booking_id' => $b->id,
+            'from_status' => $from,
+            'to_status' => $to,
+            'note' => $note ? Str::limit($note, 480) : null,
+            'admin_id' => $adminId,
         ]);
     }
 }

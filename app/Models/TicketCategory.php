@@ -28,9 +28,14 @@ class TicketCategory extends Model
     /** Tickets currently held by pending/approved (or non-released cancelled) bookings. */
     public function soldCount(): int
     {
-        return (int) BookingItem::where('ticket_category_id', $this->id)
-            ->whereHas('booking', fn ($q) => $q->holdingInventory())
-            ->sum('quantity');
+        $items = BookingItem::where('ticket_category_id', $this->id)
+            ->whereHas('booking', fn($q) => $q->holdingInventory())
+            ->with('booking')
+            ->get();
+
+        return (int) $items->sum(fn(BookingItem $item) => $item->booking?->booking_type === 'table'
+            ? $item->booking->quantity
+            : $item->quantity);
     }
 
     public function availableCount(): int
