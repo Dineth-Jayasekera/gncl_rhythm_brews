@@ -454,10 +454,7 @@
                 }
             });
 
-            drawButton.disabled = {
-                {
-                    $raffleStarted && $winners->count() < $eligibleCount ? 'false' : 'true'
-                }
-            };
+            drawButton.disabled = @json(! $raffleStarted || $winners->count() >= $eligibleCount);
+        })();
 </script>
 @endpush
