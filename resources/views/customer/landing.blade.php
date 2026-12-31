@@ -50,7 +50,11 @@
 <section class="section section-alt" id="tickets">
     <div class="container">
         <h2 class="section-title text-center">Tickets &amp; Tables</h2>
-        <p class="text-center text-muted-soft mb-5">Choose individual tickets or reserve an entire table for your group.</p>
+        <p class="text-center text-muted-soft mb-3">Choose individual tickets or reserve an entire table for your group.</p>
+        <div class="d-flex justify-content-center gap-2 mb-5 flex-wrap">
+            <span class="badge badge-soft-gold">{{ $availableTickets }} tickets available</span>
+            <span class="badge badge-soft-gold">{{ $availableTables }} tables available</span>
+        </div>
         <div class="row g-4 justify-content-center">
             @foreach($categories as $c)
                 <div class="col-sm-6 col-lg-4">
@@ -78,7 +82,7 @@
                         </div>
                         <div class="ticket-card-body">
                             <p>Reserve a whole table for your group and pick it on the interactive seating plan.</p>
-                            <span class="badge badge-soft-gold">{{ $tableRange->n }} tables</span>
+                            <span class="badge badge-soft-gold">{{ $availableTables }} available</span>
                         </div>
                     </div>
                 </div>

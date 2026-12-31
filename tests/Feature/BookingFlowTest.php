@@ -134,6 +134,18 @@ class BookingFlowTest extends TestCase
         $this->assertSame(0, $stats['tickets_available']);
     }
 
+    public function test_main_page_shows_live_ticket_and_table_counts(): void
+    {
+        $table = $this->event->tables()->first();
+        $this->verified()->postJson('/api/bookings', [
+            'type' => 'table', 'table_id' => $table->id, 'name' => 'Jane', 'mobile' => '0771234567',
+        ])->assertCreated();
+
+        $this->get('/')->assertOk()
+            ->assertSee('0 tickets available')
+            ->assertSee('0 tables available');
+    }
+
     public function test_admin_area_requires_authentication(): void
     {
         $this->get('/admin/bookings')->assertRedirect(route('admin.login'));
