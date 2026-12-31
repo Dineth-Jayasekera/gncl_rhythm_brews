@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Booking;
+use App\Models\BookingItem;
 use App\Models\Event;
 use App\Models\EventTable;
 use App\Models\Payment;
@@ -16,7 +17,7 @@ class DashboardService
         $count = fn (string $s) => (clone $bookings)->where('status', $s)->count();
 
         $totalCapacity = (int) $event->ticketCategories()->where('is_active', true)->sum('quantity');
-        $sold = (int) \App\Models\BookingItem::whereNotNull('ticket_category_id')
+        $sold = (int) BookingItem::whereNotNull('ticket_category_id')
             ->whereHas('booking', fn ($q) => $q->where('event_id', $event->id)->holdingInventory())->sum('quantity');
         $tableTickets = (int) (clone $bookings)->where('booking_type', 'table')->holdingInventory()->sum('quantity');
 
@@ -28,7 +29,7 @@ class DashboardService
             'pending' => $count('pending'), 'approved' => $count('approved'),
             'rejected' => $count('rejected'), 'cancelled' => $count('cancelled'),
             'tickets_booked' => (clone $bookings)->holdingInventory()->sum('quantity'),
-            'tickets_available' => max(0, $totalCapacity - $sold),
+            'tickets_available' => max(0, $totalCapacity - $sold - $tableTickets),
             'tables_total' => EventTable::where('event_id', $event->id)->count(),
             'tables_available' => (clone $enabledTables)->whereNotIn('id', $heldTables)->count(),
             'tables_pending' => (clone $bookings)->where('booking_type', 'table')->where('status', 'pending')->count(),

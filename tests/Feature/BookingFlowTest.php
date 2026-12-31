@@ -6,6 +6,8 @@ use App\Jobs\SendBookingEmail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Event;
+use App\Services\DashboardService;
+use App\Support\ServiceException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Tests\TestCase;
@@ -59,7 +61,7 @@ class BookingFlowTest extends TestCase
     public function test_ticket_inventory_cannot_go_negative(): void
     {
         $this->verified()->postJson('/api/bookings', $this->payload(['quantity' => 2]))->assertCreated();
-        $this->verified('b@example.com')->postJson('/api/bookings', $this->payload(['quantity' => 2]))        ->assertStatus(409);
+        $this->verified('b@example.com')->postJson('/api/bookings', $this->payload(['quantity' => 2]))->assertStatus(409);
 
         $this->assertSame(1, Booking::count());
     }
@@ -105,7 +107,7 @@ class BookingFlowTest extends TestCase
         try {
             $this->post(route('admin.bookings.approve', $booking), ['seats' => [$table->id => 3]]);
             $this->fail('Over-allocation should be rejected.');
-        } catch (\App\Support\ServiceException) {
+        } catch (ServiceException) {
         }
         $this->withExceptionHandling();
         $this->assertSame('pending', $booking->fresh()->status);
@@ -118,6 +120,18 @@ class BookingFlowTest extends TestCase
         $this->assertSame(2, $state['seats_taken']);
 
         $this->verified('b@example.com')->postJson('/api/bookings', ['type' => 'table', 'table_id' => $table->id, 'name' => 'Bob', 'mobile' => '0771234567'])->assertStatus(409);
+    }
+
+    public function test_table_booking_reduces_individual_tickets_available(): void
+    {
+        $table = $this->event->tables()->first();
+        $this->verified()->postJson('/api/bookings', [
+            'type' => 'table', 'table_id' => $table->id, 'name' => 'Jane', 'mobile' => '0771234567',
+        ])->assertCreated();
+
+        $stats = app(DashboardService::class)->stats($this->event);
+        $this->assertSame(4, $stats['table_tickets']);
+        $this->assertSame(0, $stats['tickets_available']);
     }
 
     public function test_admin_area_requires_authentication(): void
