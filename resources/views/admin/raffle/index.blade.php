@@ -456,7 +456,7 @@
 
             drawButton.disabled = {
                 {
-                    $raffleStarted && $winners - > count() < $eligibleCount ? 'false' : 'true'
+                    $raffleStarted && $winners->count() < $eligibleCount ? 'false' : 'true'
                 }
             };
 </script>

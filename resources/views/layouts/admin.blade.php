@@ -80,7 +80,7 @@
     </div>
 
     <script>
-        window.FLASH = @json(['success' => session('success'), 'error' => session('error'), 'errors' => $errors - > all()]);
+        window.FLASH = @json(['success' => session('success'), 'error' => session('error'), 'errors' => $errors->all()]);
     </script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
