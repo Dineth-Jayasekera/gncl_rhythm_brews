@@ -146,6 +146,16 @@ class BookingFlowTest extends TestCase
             ->assertSee('0 tables available');
     }
 
+    public function test_main_page_shows_category_ticket_counts(): void
+    {
+        $this->verified()->postJson('/api/bookings', $this->payload(['quantity' => 2]))->assertCreated();
+
+        $this->get('/')->assertOk()
+            ->assertSee('3 total')
+            ->assertSee('2 held / sold')
+            ->assertSee('1 available');
+    }
+
     public function test_admin_area_requires_authentication(): void
     {
         $this->get('/admin/bookings')->assertRedirect(route('admin.login'));

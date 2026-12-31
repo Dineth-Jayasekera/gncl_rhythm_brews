@@ -65,8 +65,13 @@
                         </div>
                         <div class="ticket-card-body">
                             <p>{{ $c->description }}</p>
+                            @php($sold = $c->soldCount())
                             @php($left = $c->availableCount())
-                            <span class="badge {{ $left > 0 ? 'badge-soft-green' : 'badge-soft-red' }}">{{ $left > 0 ? $left.' available' : 'Sold out' }}</span>
+                            <div class="d-flex flex-wrap gap-2">
+                                <span class="badge badge-soft-gold">{{ $c->quantity }} total</span>
+                                <span class="badge badge-soft-gold">{{ $sold }} held / sold</span>
+                                <span class="badge {{ $left > 0 ? 'badge-soft-green' : 'badge-soft-red' }}">{{ $left > 0 ? $left.' available' : 'Sold out' }}</span>
+                            </div>
                         </div>
                     </div>
                 </div>
