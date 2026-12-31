@@ -45,8 +45,8 @@
     <div class="modal-body row g-3">
         <div class="col-6"><label class="form-label">Table number / name</label><input name="name" class="form-control" required maxlength="50"></div>
         <div class="col-6"><label class="form-label">Shape</label><select name="shape" class="form-select"><option value="circle">Circle</option><option value="rectangle">Rectangle</option></select></div>
-        <div class="col-6"><label class="form-label">Ticket capacity</label><input type="number" name="capacity" min="1" max="500" value="11" class="form-control" required></div>
-        <div class="col-6"><label class="form-label">Price ({{ $event->currency }})</label><input type="number" name="price" min="0" step="0.01" value="66000" class="form-control" required></div>
+        <div class="col-6"><label class="form-label">Ticket capacity</label><input type="number" name="capacity" min="1" max="500" value="12" class="form-control" required></div>
+        <div class="col-6"><label class="form-label">Price ({{ $event->currency }})</label><input type="number" name="price" min="0" step="0.01" value="72000" class="form-control" required></div>
         <div class="col-6"><label class="form-label">Width (% of plan)</label><input type="number" name="width_percent" min="2" max="40" step="0.5" value="6" class="form-control" required></div>
         <div class="col-6"><label class="form-label">Height (% of plan)</label><input type="number" name="height_percent" min="2" max="40" step="0.5" value="6" class="form-control" required></div>
         <div class="col-12 form-check form-switch ms-2"><input class="form-check-input" type="checkbox" role="switch" name="is_enabled" id="tblEnabled" checked><label class="form-check-label" for="tblEnabled">Enabled for booking</label></div>
