@@ -6,6 +6,8 @@ use App\Jobs\SendBookingEmail;
 use App\Models\Admin;
 use App\Models\Booking;
 use App\Models\Event;
+use App\Models\Ticket;
+use App\Models\TicketCheckin;
 use App\Services\DashboardService;
 use App\Support\ServiceException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,7 +45,7 @@ class BookingFlowTest extends TestCase
             'y_percent' => 10,
             'width_percent' => 6,
             'height_percent' => 6,
-            'is_enabled' => true
+            'is_enabled' => true,
         ]);
     }
 
@@ -59,7 +61,7 @@ class BookingFlowTest extends TestCase
             'ticket_category_id' => $this->event->ticketCategories()->first()->id,
             'quantity' => 2,
             'name' => 'Jane Doe',
-            'mobile' => '0771234567'
+            'mobile' => '0771234567',
         ];
     }
 
@@ -208,6 +210,79 @@ class BookingFlowTest extends TestCase
             ->assertSee('3 total')
             ->assertSee('2 held / sold')
             ->assertSee('1 available');
+    }
+
+    public function test_raffle_draw_never_repeats_a_ticket(): void
+    {
+        $booking = Booking::create([
+            'reference' => 'LCG-RAFFLE01',
+            'event_id' => $this->event->id,
+            'customer_name' => 'Raffle Guest',
+            'customer_email' => 'raffle@example.com',
+            'customer_mobile' => '0771234567',
+            'booking_type' => 'individual',
+            'quantity' => 2,
+            'total_amount' => 2000,
+            'status' => 'approved',
+        ]);
+        $ticketOne = Ticket::create([
+            'booking_id' => $booking->id,
+            'ticket_number' => 'LCG-RAFFLE-A',
+            'holder_name' => 'One',
+            'status' => 'valid',
+        ]);
+        $ticketTwo = Ticket::create([
+            'booking_id' => $booking->id,
+            'ticket_number' => 'LCG-RAFFLE-B',
+            'holder_name' => 'Two',
+            'status' => 'valid',
+        ]);
+
+        $admin = Admin::create(['name' => 'Admin', 'email' => 'raffle-admin@test.com', 'password' => 'secret-pass-1', 'is_active' => true]);
+        $this->actingAs($admin, 'admin')->postJson(route('admin.raffle.start'), ['scope' => 'all'])->assertOk();
+
+        $first = $this->postJson(route('admin.raffle.draw'))->assertOk()->json('ticket_number');
+        $second = $this->postJson(route('admin.raffle.draw'))->assertOk()->json('ticket_number');
+
+        $this->assertContains($first, [$ticketOne->ticket_number, $ticketTwo->ticket_number]);
+        $this->assertContains($second, [$ticketOne->ticket_number, $ticketTwo->ticket_number]);
+        $this->assertNotSame($first, $second);
+        $this->postJson(route('admin.raffle.draw'))->assertStatus(409);
+    }
+
+    public function test_checked_in_raffle_only_uses_checked_in_tickets(): void
+    {
+        $booking = Booking::create([
+            'reference' => 'LCG-RAFFLE02',
+            'event_id' => $this->event->id,
+            'customer_name' => 'Check-in Guest',
+            'customer_email' => 'checkin@example.com',
+            'customer_mobile' => '0771234567',
+            'booking_type' => 'individual',
+            'quantity' => 2,
+            'total_amount' => 2000,
+            'status' => 'approved',
+        ]);
+        $checkedTicket = Ticket::create([
+            'booking_id' => $booking->id,
+            'ticket_number' => 'LCG-CHECKED-A',
+            'holder_name' => 'Checked',
+            'status' => 'valid',
+        ]);
+        Ticket::create([
+            'booking_id' => $booking->id,
+            'ticket_number' => 'LCG-CHECKED-B',
+            'holder_name' => 'Waiting',
+            'status' => 'valid',
+        ]);
+
+        $admin = Admin::create(['name' => 'Admin', 'email' => 'checked-raffle@test.com', 'password' => 'secret-pass-1', 'is_active' => true]);
+        TicketCheckin::create(['ticket_id' => $checkedTicket->id, 'admin_id' => $admin->id, 'checked_in_at' => now()]);
+
+        $this->actingAs($admin, 'admin')->postJson(route('admin.raffle.start'), ['scope' => 'checked_in'])->assertOk();
+        $winner = $this->postJson(route('admin.raffle.draw'))->assertOk()->json('ticket_number');
+
+        $this->assertSame($checkedTicket->ticket_number, $winner);
     }
 
     public function test_admin_area_requires_authentication(): void

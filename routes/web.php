@@ -5,6 +5,7 @@ use App\Http\Controllers\Customer;
 use Illuminate\Support\Facades\Route;
 
 /* ---------------- Customer ---------------- */
+
 Route::get('/', [Customer\LandingController::class, 'index'])->name('home');
 Route::get('/book', [Customer\BookingFlowController::class, 'page'])->name('book');
 
@@ -69,6 +70,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         Route::get('/checkin', [Admin\CheckinController::class, 'show'])->name('checkin');
         Route::post('/checkin', [Admin\CheckinController::class, 'check'])->name('checkin.submit');
+
+        Route::get('/raffle', [Admin\RaffleController::class, 'index'])->name('raffle');
+        Route::post('/raffle/start', [Admin\RaffleController::class, 'start'])->name('raffle.start');
+        Route::post('/raffle/draw', [Admin\RaffleController::class, 'draw'])->name('raffle.draw');
+        Route::post('/raffle/reset', [Admin\RaffleController::class, 'reset'])->name('raffle.reset');
 
         Route::get('/activity', [Admin\ActivityLogController::class, 'index'])->name('activity');
     });
