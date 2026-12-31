@@ -295,6 +295,9 @@
                     <span>Checked-in</span>
                 </label>
             </div>
+            <a href="{{ route('raffle.display') }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-light text-nowrap">
+                <i class="bi bi-display me-1"></i>Open display window
+            </a>
             <div class="raffle-counts">
                 <div class="raffle-count"><strong id="eligibleCount">{{ $eligibleCount }}</strong><small>Eligible</small></div>
                 <div class="raffle-count"><strong id="remainingCount">{{ $remainingCount }}</strong><small>Remaining</small></div>

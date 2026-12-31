@@ -8,13 +8,14 @@ use App\Models\Ticket;
 use App\Support\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\View\View;
 
 class RaffleController extends Controller
 {
-    private function sessionKey(Event $event): string
+    private function stateKey(Event $event): string
     {
-        return 'raffle.event_' . $event->id;
+        return 'raffle.event_'.$event->id;
     }
 
     private function eligibleTickets(Event $event, string $scope)
@@ -22,7 +23,7 @@ class RaffleController extends Controller
         $tickets = Ticket::query()
             ->with(['booking', 'category', 'table', 'checkin'])
             ->where('status', 'valid')
-            ->whereHas('booking', fn($query) => $query->where('event_id', $event->id));
+            ->whereHas('booking', fn ($query) => $query->where('event_id', $event->id));
 
         if ($scope === 'checked_in') {
             $tickets->has('checkin');
@@ -36,11 +37,13 @@ class RaffleController extends Controller
         $event = Event::current();
         abort_unless($event, 404, 'No event configured.');
 
-        $raffleStarted = $request->session()->has($this->sessionKey($event));
-        $state = $request->session()->get($this->sessionKey($event), [
+        $state = Cache::get($this->stateKey($event), [
+            'started' => false,
             'scope' => 'all',
             'drawn_ids' => [],
+            'latest_ticket_id' => null,
         ]);
+        $raffleStarted = (bool) ($state['started'] ?? false);
         $scope = in_array($state['scope'] ?? '', ['all', 'checked_in'], true)
             ? $state['scope']
             : 'all';
@@ -51,7 +54,7 @@ class RaffleController extends Controller
 
         $winners = collect($drawnIds)
             ->reverse()
-            ->map(fn(int $id) => $this->eligibleTickets($event, $scope)->find($id))
+            ->map(fn (int $id) => $this->eligibleTickets($event, $scope)->find($id))
             ->filter()
             ->values();
 
@@ -67,9 +70,11 @@ class RaffleController extends Controller
             'scope' => ['required', 'in:all,checked_in'],
         ]);
 
-        $request->session()->put($this->sessionKey($event), [
+        Cache::forever($this->stateKey($event), [
+            'started' => true,
             'scope' => $data['scope'],
             'drawn_ids' => [],
+            'latest_ticket_id' => null,
         ]);
         ActivityLogger::log('raffle_started', null, $data['scope'] === 'checked_in' ? 'Checked-in tickets' : 'All tickets');
 
@@ -84,39 +89,47 @@ class RaffleController extends Controller
         $event = Event::current();
         abort_unless($event, 404, 'No event configured.');
 
-        $key = $this->sessionKey($event);
-        $state = $request->session()->get($key);
-        if (! $state) {
-            return response()->json(['message' => 'Start the raffle before drawing a ticket.'], 409);
-        }
+        $key = $this->stateKey($event);
 
-        $scope = in_array($state['scope'] ?? '', ['all', 'checked_in'], true)
-            ? $state['scope']
-            : 'all';
-        $drawnIds = array_values(array_unique(array_map('intval', $state['drawn_ids'] ?? [])));
+        return Cache::lock($key.':draw-lock', 10)->block(5, function () use ($event, $key) {
+            $state = Cache::get($key);
+            if (! $state || ! ($state['started'] ?? false)) {
+                return response()->json(['message' => 'Start the raffle before drawing a ticket.'], 409);
+            }
 
-        $winner = $this->eligibleTickets($event, $scope)
-            ->whereNotIn('id', $drawnIds)
-            ->inRandomOrder()
-            ->first();
+            $scope = in_array($state['scope'] ?? '', ['all', 'checked_in'], true)
+                ? $state['scope']
+                : 'all';
+            $drawnIds = array_values(array_unique(array_map('intval', $state['drawn_ids'] ?? [])));
 
-        if (! $winner) {
-            return response()->json(['message' => 'Every eligible ticket has already been drawn.'], 409);
-        }
+            $winner = $this->eligibleTickets($event, $scope)
+                ->whereNotIn('id', $drawnIds)
+                ->inRandomOrder()
+                ->first();
 
-        $drawnIds[] = $winner->id;
-        $request->session()->put($key, ['scope' => $scope, 'drawn_ids' => $drawnIds]);
-        ActivityLogger::log('raffle_ticket_drawn', $winner, $winner->ticket_number);
+            if (! $winner) {
+                return response()->json(['message' => 'Every eligible ticket has already been drawn.'], 409);
+            }
 
-        $eligibleCount = $this->eligibleTickets($event, $scope)->count();
+            $drawnIds[] = $winner->id;
+            Cache::forever($key, [
+                'started' => true,
+                'scope' => $scope,
+                'drawn_ids' => $drawnIds,
+                'latest_ticket_id' => $winner->id,
+            ]);
+            ActivityLogger::log('raffle_ticket_drawn', $winner, $winner->ticket_number);
 
-        return response()->json([
-            'ticket_number' => $winner->ticket_number,
-            'holder_name' => $winner->holder_name,
-            'category' => $winner->categoryLabel(),
-            'drawn' => count($drawnIds),
-            'remaining' => max(0, $eligibleCount - count($drawnIds)),
-        ]);
+            $eligibleCount = $this->eligibleTickets($event, $scope)->count();
+
+            return response()->json([
+                'ticket_number' => $winner->ticket_number,
+                'holder_name' => $winner->holder_name,
+                'category' => $winner->categoryLabel(),
+                'drawn' => count($drawnIds),
+                'remaining' => max(0, $eligibleCount - count($drawnIds)),
+            ]);
+        });
     }
 
     public function reset(Request $request): JsonResponse
@@ -124,13 +137,18 @@ class RaffleController extends Controller
         $event = Event::current();
         abort_unless($event, 404, 'No event configured.');
 
-        $key = $this->sessionKey($event);
-        $state = $request->session()->get($key, ['scope' => 'all']);
+        $key = $this->stateKey($event);
+        $state = Cache::get($key, ['scope' => 'all']);
         $scope = in_array($state['scope'] ?? '', ['all', 'checked_in'], true)
             ? $state['scope']
             : 'all';
 
-        $request->session()->put($key, ['scope' => $scope, 'drawn_ids' => []]);
+        Cache::forever($key, [
+            'started' => true,
+            'scope' => $scope,
+            'drawn_ids' => [],
+            'latest_ticket_id' => null,
+        ]);
         ActivityLogger::log('raffle_reset', null, 'Raffle draw history cleared');
 
         return response()->json([

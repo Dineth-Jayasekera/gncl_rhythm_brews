@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\Customer;
+use App\Http\Controllers\RaffleDisplayController;
 use Illuminate\Support\Facades\Route;
 
 /* ---------------- Customer ---------------- */
@@ -23,6 +24,9 @@ Route::prefix('api')->group(function () {
 
 Route::get('/tickets/{booking}/download', [Customer\TicketDownloadController::class, 'download'])
     ->middleware('signed')->name('tickets.download');
+
+Route::get('/raffle/display', [RaffleDisplayController::class, 'index'])->name('raffle.display');
+Route::get('/raffle/display/state', [RaffleDisplayController::class, 'state'])->name('raffle.display.state');
 
 /* ---------------- Admin ---------------- */
 Route::prefix('admin')->name('admin.')->group(function () {

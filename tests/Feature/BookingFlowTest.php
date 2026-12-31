@@ -12,6 +12,7 @@ use App\Services\DashboardService;
 use App\Support\ServiceException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class BookingFlowTest extends TestCase
@@ -283,6 +284,30 @@ class BookingFlowTest extends TestCase
         $winner = $this->postJson(route('admin.raffle.draw'))->assertOk()->json('ticket_number');
 
         $this->assertSame($checkedTicket->ticket_number, $winner);
+    }
+
+    public function test_public_raffle_display_tracks_admin_state(): void
+    {
+        $this->get('/raffle/display')->assertOk()->assertSee('Raffle draw');
+
+        $admin = Admin::create([
+            'name' => 'Admin',
+            'email' => 'display-raffle@test.com',
+            'password' => 'secret-pass-1',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin, 'admin')->postJson(route('admin.raffle.start'), ['scope' => 'all'])->assertOk();
+        $this->getJson(route('raffle.display.state'))
+            ->assertOk()
+            ->assertJson(['started' => true, 'scope' => 'all']);
+
+        $this->actingAs($admin, 'admin')->postJson(route('admin.raffle.reset'))->assertOk();
+        $this->getJson(route('raffle.display.state'))
+            ->assertOk()
+            ->assertJson(['started' => true, 'drawn' => 0, 'latest' => null]);
+
+        Cache::forget('raffle.event_'.$this->event->id);
     }
 
     public function test_admin_area_requires_authentication(): void
